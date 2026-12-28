@@ -36,3 +36,6 @@ GEMINI.md
 # OpenWiki interrupted or in-flight refresh state
 /openwiki/.run.json
 /openwiki/.refresh-started.json
+
+# Internal Project Manager records (public-repo firewall: keep local, never track in public repos)
+docs/projects/
