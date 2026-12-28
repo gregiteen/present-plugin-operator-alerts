@@ -22,10 +22,12 @@ export const WATCH_DOMAINS = Object.freeze([
   'capacity-cloudroom',
   'project-manager',
   'git-drift',
+  'external-security',
+  'mesh-activity',
 ]);
 
 // Explicit opt-in only: do not change the default scheduled watch.
-export const OPTIONAL_WATCH_DOMAINS = Object.freeze(['wifi']);
+export const OPTIONAL_WATCH_DOMAINS = Object.freeze(['wifi', 'device-input']);
 
 export const DEFAULT_WATCH_CONFIG = Object.freeze({
   sustainedChecks: 2,
@@ -35,6 +37,8 @@ export const DEFAULT_WATCH_CONFIG = Object.freeze({
   maxLoadPerCore: 2,
   minDiskFreeBytes: 10 * 1024 * 1024 * 1024,
   probeTimeoutMs: 90_000,
+  hnMinPoints: 50,
+  hnFetchTimeoutMs: 12_000,
 });
 
 const ARCHIVED_LEGACY_DEAD_END = /Legacy internal reasoning has no replay request|original record is archived/i;
@@ -43,7 +47,7 @@ const ARCHIVED_LEGACY_DEAD_END = /Legacy internal reasoning has no replay reques
 // alerting nor clearing; real probe failures still fail the run.
 const PLUGIN_INACTIVE = /Plugin [\w-]+ is inactive/i;
 export const isPluginInactiveError = message => typeof message === 'string' && PLUGIN_INACTIVE.test(message);
-const WATCH_CHANNELS = ['os', 'telegram'];
+const WATCH_CHANNELS = ['os', 'telegram', 'webpush', 'sms', 'whatsapp'];
 
 const homeDir = () => process.env.TR_NOTIFY_HOME || path.join(os.homedir(), '.total-recall', 'notifications');
 export const watchStateStore = () => new PluginStateStore(path.join(homeDir(), 'watch-state.json'), 'operator-alerts');
@@ -52,6 +56,7 @@ const emptyWatchState = () => ({
   schemaVersion: 1,
   lastRunAt: null,
   lastCampaignScope: null,
+  lastMeshSnapshot: null,
   conditions: {},
 });
 
@@ -319,7 +324,7 @@ export function evaluateMetaHarness({ activeSessions, reviews, usageQueue } = {}
 /* -------------------------------------------------------------------------- */
 const NON_ROUTED_STATUSES = new Set(['outside_routing_profile', 'not_installed', 'blocked', 'not-read']);
 
-export function evaluateAuthQuota({ quota, status, auth } = {}) {
+export function evaluateAuthQuota({ quota, status, auth, disabledHarnesses = null, peerStatuses = [] } = {}) {
   const conditions = [];
   const quotas = quota?.quotas && typeof quota.quotas === 'object' ? quota.quotas : null;
   if (quotas) {
@@ -363,21 +368,43 @@ export function evaluateAuthQuota({ quota, status, auth } = {}) {
     }
   }
 
-  const agents = Array.isArray(status?.agents) ? status.agents : [];
-  for (const agent of agents) {
-    if (agent?.installed === true && agent.authenticated === false) {
-      conditions.push({
-        key: `auth-quota:unauthenticated:${agent.id}`,
-        domain: 'auth-quota',
-        severity: 'high',
-        title: `Harness authentication required: ${agent.name || agent.id}`,
-        message: `Installed harness ${agent.id} reports authenticated=false. Re-authenticate via the owning auth/harness flow.`,
-        owner: 'auth',
-        respond: false,
-        sustainedRequired: 1,
-        operation: 'meta-harness status',
-        evidenceSummary: `harness=${agent.id}, authenticated=false`,
-      });
+  const disabledSet = new Set([
+    ...(Array.isArray(disabledHarnesses) ? disabledHarnesses : []),
+    ...(Array.isArray(quota?.disabledHarnesses) ? quota.disabledHarnesses : []),
+  ]);
+  const statusSets = [
+    { node: null, agents: Array.isArray(status?.agents) ? status.agents : [] },
+    ...(Array.isArray(peerStatuses) ? peerStatuses.map(ps => ({ node: ps?.node || null, agents: Array.isArray(ps?.agents) ? ps.agents : [] })) : []),
+  ];
+  const seenAuthKeys = new Set();
+  for (const { node, agents } of statusSets) {
+    const nodeSuffix = node ? `:${node}` : '';
+    const nodeLabel = node ? ` on ${node}` : '';
+    for (const agent of agents) {
+      if (!agent || agent.installed !== true) continue;
+      if (disabledSet.has(agent.id)) continue;
+      const isKeyringLocked = agent.authReason === 'keyring_locked';
+      if (agent.authenticated === false || isKeyringLocked) {
+        const key = `auth-quota:${isKeyringLocked ? 'keyring-locked' : 'unauthenticated'}:${agent.id}${nodeSuffix}`;
+        if (seenAuthKeys.has(key)) continue;
+        seenAuthKeys.add(key);
+        conditions.push({
+          key,
+          domain: 'auth-quota',
+          severity: 'high',
+          title: isKeyringLocked
+            ? `Harness keyring locked: ${agent.name || agent.id}${nodeLabel}`
+            : `Harness authentication required: ${agent.name || agent.id}${nodeLabel}`,
+          message: isKeyringLocked
+            ? `Enabled harness ${agent.id}${nodeLabel} cannot authenticate because the OS Keychain/keyring is locked (authReason=keyring_locked). Unlock the login keychain or run ${agent.id} inside an unlocked GUI session.`
+            : `Enabled harness ${agent.id}${nodeLabel} reports authenticated=false. Re-authenticate via the owning auth/harness flow.`,
+          owner: 'auth',
+          respond: false,
+          sustainedRequired: 1,
+          operation: node ? `meta-harness inspect --node ${node}` : 'meta-harness status',
+          evidenceSummary: `harness=${agent.id}${node ? `, node=${node}` : ''}, authenticated=${String(agent.authenticated)}${agent.authReason ? `, authReason=${agent.authReason}` : ''}`,
+        });
+      }
     }
   }
 
@@ -766,16 +793,232 @@ export function evaluateWifiCoverage(data, { config = DEFAULT_WATCH_CONFIG } = {
   }];
 }
 
-async function probeDomain(domain, { exec, state, now, config }) {
+const HN_SECURITY_KEYWORDS = /\b(cve-\d{4}-\d+|zero-?day|0-?day|rce|remote code execution|supply[- ]chain|critical vulnerability|auth bypass|privilege escalation|openssl|openssh|nginx|wireguard|tailscale|node\.?js|npm|next\.?js|flask|sqlite|systemd)\b/i;
+
+export async function fetchHackerNewsSecurityStories({ fetchImpl = globalThis.fetch, config = DEFAULT_WATCH_CONFIG } = {}) {
+  if (typeof fetchImpl !== 'function') return [];
+  const base = 'https://' + 'hn.algolia.com/api/v1/search_by_date';
+  const query = encodeURIComponent('CVE OR vulnerability OR zero-day OR RCE OR supply-chain');
+  const url = `${base}?tags=story&query=${query}&hitsPerPage=15`;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), config.hnFetchTimeoutMs ?? DEFAULT_WATCH_CONFIG.hnFetchTimeoutMs) : null;
+  try {
+    const res = await fetchImpl(url, controller ? { signal: controller.signal } : undefined);
+    if (!res?.ok) return [];
+    const body = await res.json();
+    return Array.isArray(body?.hits) ? body.hits : [];
+  } catch {
+    return [];
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function evaluateExternalSecurity({ hnStories = [], securityStatus = null } = {}, { config = DEFAULT_WATCH_CONFIG } = {}) {
+  const conditions = [];
+  const minPoints = config.hnMinPoints ?? DEFAULT_WATCH_CONFIG.hnMinPoints;
+
+  for (const hit of Array.isArray(hnStories) ? hnStories : []) {
+    const title = String(hit?.title || '').trim();
+    const id = String(hit?.objectID || '').trim();
+    const points = Number(hit?.points ?? 0);
+    if (!id || !title || points < minPoints) continue;
+    if (!HN_SECURITY_KEYWORDS.test(title)) continue;
+    const storyUrl = hit?.url ? String(hit.url) : `https://news.ycombinator.com/item?id=${id}`;
+    conditions.push({
+      key: `external-security:hn:${id}`,
+      domain: 'external-security',
+      owner: 'security',
+      severity: /\b(cve-\d{4}-\d+|zero-?day|0-?day|rce|critical)\b/i.test(title) ? 'warning' : 'info',
+      respond: false,
+      sustainedRequired: 1,
+      title: `HN security risk: ${safeAlertText(title, 120)}`,
+      message: `Hacker News security alert (${points} pts): ${safeAlertText(title, 180)} — ${storyUrl}`,
+      operation: 'security external-watch',
+      evidenceSummary: `hn_id=${id}; points=${points}`,
+    });
+  }
+
+  const findings = Array.isArray(securityStatus?.findings)
+    ? securityStatus.findings
+    : (Array.isArray(securityStatus?.advisories) ? securityStatus.advisories : []);
+  for (const finding of findings) {
+    const sev = String(finding?.severity || '').toLowerCase();
+    if (!['critical', 'high'].includes(sev)) continue;
+    const fid = String(finding?.id || finding?.advisory_id || finding?.title || 'unknown').slice(0, 64);
+    conditions.push({
+      key: `external-security:advisory:${fid}`,
+      domain: 'external-security',
+      owner: 'security',
+      severity: sev === 'critical' ? 'critical' : 'warning',
+      respond: false,
+      sustainedRequired: 1,
+      title: `Security advisory (${sev}): ${safeAlertText(finding?.title || fid, 120)}`,
+      message: safeAlertText(finding?.summary || finding?.message || finding?.title || fid, 240),
+      operation: 'security status',
+      evidenceSummary: `advisory=${fid}; severity=${sev}`,
+    });
+  }
+
+  return conditions;
+}
+
+export function evaluateMeshActivity(data, { state = emptyWatchState(), config = DEFAULT_WATCH_CONFIG } = {}) {
+  const nodes = Array.isArray(data?.nodes) ? data.nodes : [];
+  if (!nodes.length) return { conditions: [], snapshot: state?.lastMeshSnapshot || null };
+
+  const prior = (state?.lastMeshSnapshot && typeof state.lastMeshSnapshot === 'object') ? state.lastMeshSnapshot : null;
+  const snapshot = {};
+  const conditions = [];
+
+  for (const node of nodes) {
+    const host = String(node?.hostname || node?.title || node?.id || '').trim();
+    if (!host) continue;
+    const online = node?.online === true || node?.network_state === 'online';
+    snapshot[host] = {
+      online,
+      network_state: String(node?.network_state || (online ? 'online' : 'offline')),
+      os: String(node?.os || 'unknown'),
+      last_heartbeat: node?.last_heartbeat || null,
+      observed_at: node?.observed_at || null,
+    };
+
+    if (!prior) continue;
+    const prev = prior[host];
+    if (!prev) {
+      if (online) {
+        conditions.push({
+          key: `mesh-activity:joined:${host}`,
+          domain: 'mesh-activity',
+          owner: 'mesh',
+          severity: 'info',
+          respond: false,
+          sustainedRequired: 1,
+          title: `Mesh device joined: ${host}`,
+          message: `New mesh device observed online: ${host} (${snapshot[host].os}).`,
+          operation: 'mesh nodes',
+          evidenceSummary: `host=${host}; state=online; os=${snapshot[host].os}`,
+        });
+      }
+      continue;
+    }
+
+    if (prev.online && !online) {
+      conditions.push({
+        key: `mesh-activity:offline:${host}`,
+        domain: 'mesh-activity',
+        owner: 'mesh',
+        severity: 'warning',
+        respond: false,
+        sustainedRequired: config.sustainedChecks,
+        title: `Mesh device went offline: ${host}`,
+        message: `Mesh device ${host} (${snapshot[host].os}) transitioned from online to offline.`,
+        operation: 'mesh nodes',
+        evidenceSummary: `host=${host}; prev=online; now=offline`,
+      });
+    } else if (!prev.online && online) {
+      conditions.push({
+        key: `mesh-activity:online:${host}`,
+        domain: 'mesh-activity',
+        owner: 'mesh',
+        severity: 'info',
+        respond: false,
+        sustainedRequired: 1,
+        title: `Mesh device came online: ${host}`,
+        message: `Mesh device ${host} (${snapshot[host].os}) is active again on the mesh.`,
+        operation: 'mesh nodes',
+        evidenceSummary: `host=${host}; prev=offline; now=online`,
+      });
+    }
+  }
+
+  return { conditions, snapshot };
+}
+
+export function evaluateDeviceInput({ fleet, sessions } = {}, { config = DEFAULT_WATCH_CONFIG } = {}) {
+  const conditions = [];
+  const rows = Array.isArray(fleet?.rows) ? fleet.rows : [];
+  for (const row of rows) {
+    const host = String(row?.hostname || row?.node || row?.ip || '').trim();
+    if (!host) continue;
+    if (row?.inputAnomaly === true || row?.unexpectedInput === true) {
+      conditions.push({
+        key: `device-input:unexpected-input:${host}`,
+        domain: 'device-input',
+        owner: 'system-monitor',
+        severity: 'high',
+        respond: false,
+        sustainedRequired: 1,
+        title: `Unexpected device input activity on ${host}`,
+        message: `System Monitor detected unexpected HID/input or peripheral activity on ${host} while idle.`,
+        operation: 'system-monitor fleet',
+        evidenceSummary: `host=${host}; unexpectedInput=true`,
+      });
+    }
+    if (row?.audioInputBlocked === true) {
+      conditions.push({
+        key: `device-input:mic-blocked:${host}`,
+        domain: 'device-input',
+        owner: 'tr-transcribe',
+        severity: 'info',
+        respond: false,
+        sustainedRequired: config.sustainedChecks,
+        title: `Voice input device unavailable on ${host}`,
+        message: `Audio capture or microphone access reported blocked on ${host}.`,
+        operation: 'system-monitor fleet',
+        evidenceSummary: `host=${host}; audioInputBlocked=true`,
+      });
+    }
+  }
+  const activeSessions = Array.isArray(sessions?.sessions) ? sessions.sessions : [];
+  if (activeSessions.length > 12) {
+    conditions.push({
+      key: 'device-input:session-surge',
+      domain: 'device-input',
+      owner: 'project-manager',
+      severity: 'info',
+      respond: false,
+      sustainedRequired: config.sustainedChecks,
+      title: `Elevated concurrent agent sessions across mesh (${activeSessions.length})`,
+      message: `${activeSessions.length} concurrent harness sessions active across enrolled mesh devices.`,
+      operation: 'project-manager session list',
+      evidenceSummary: `concurrentSessions=${activeSessions.length}`,
+    });
+  }
+  return conditions;
+}
+
+async function probeDomain(domain, { exec, state, now, config, fetchImpl }) {
   const call = async args => {
     const res = await exec(args);
     if (!res?.json) throw new Error(res?.error || `No structured JSON from total-recall ${args.join(' ')}`);
     return res.json;
   };
+  if (domain === 'device-input') {
+    const [fleet, sessions] = await Promise.all([
+      exec(['system-monitor', 'fleet', '--json']).then(r => r?.json || null).catch(() => null),
+      exec(['project-manager', 'session', 'list', '--json']).then(r => r?.json || null).catch(() => null),
+    ]);
+    return { conditions: evaluateDeviceInput({ fleet, sessions }, { config }) };
+  }
   if (domain === 'wifi') {
     const res = await exec(['wifi', 'fleet', '--json']);
     if (res?.exitCode !== 0) throw new Error('Wi-Fi fleet observation failed.');
     return { conditions: evaluateWifiCoverage(res.json, { config }) };
+  }
+  if (domain === 'external-security') {
+    const [hnStories, secRes] = await Promise.all([
+      fetchHackerNewsSecurityStories({ fetchImpl, config }),
+      exec(['security', 'status', '--json']).catch(() => null),
+    ]);
+    return {
+      conditions: evaluateExternalSecurity({ hnStories, securityStatus: secRes?.json || null }, { config }),
+    };
+  }
+  if (domain === 'mesh-activity') {
+    const data = await call(['mesh', 'nodes', '--json']);
+    const evaluated = evaluateMeshActivity(data, { state, config });
+    return { conditions: evaluated.conditions, meshSnapshot: evaluated.snapshot };
   }
   if (domain === 'lesson-review') {
     const data = await call(['lessons', 'status', '--global']);
@@ -790,12 +1033,20 @@ async function probeDomain(domain, { exec, state, now, config }) {
     return { conditions: evaluateMetaHarness({ activeSessions, reviews, usageQueue }, { now, config }) };
   }
   if (domain === 'auth-quota') {
-    const [quota, status, auth] = await Promise.all([
+    const [quota, status, auth, harnessPolicy] = await Promise.all([
       call(['meta-harness', 'quota', '--json']),
       call(['meta-harness', 'status', '--json']),
       call(['auth', 'status', '--json']),
+      call(['meta-harness', 'harness', 'list', '--json']).catch(() => null),
     ]);
-    return { conditions: evaluateAuthQuota({ quota, status, auth }) };
+    const disabledHarnesses = Array.isArray(harnessPolicy?.disabledHarnesses) ? harnessPolicy.disabledHarnesses : [];
+    const localHasAgy = Array.isArray(status?.agents) && status.agents.some(a => a?.id === 'agy' && a?.installed === true);
+    const peerStatuses = [];
+    if (!localHasAgy) {
+      const mini = await call(['meta-harness', 'inspect', '--node', 'macmini', '--json']).catch(() => null);
+      if (Array.isArray(mini?.agents)) peerStatuses.push({ node: 'macmini', agents: mini.agents });
+    }
+    return { conditions: evaluateAuthQuota({ quota, status, auth, disabledHarnesses, peerStatuses }) };
   }
   if (domain === 'capacity-cloudroom') {
     const [fleetCapacity, cloudroomCapacity, systemCapacity, cloudroom] = await Promise.all([
@@ -827,6 +1078,7 @@ export async function runOperationalWatch({
   config: watchConfig = {},
   notifyConfig = null,
   exec = runTotalRecallCli,
+  fetchImpl = globalThis.fetch,
   send = sendNotification,
   review = reviewIncident,
   stateStore = watchStateStore(),
@@ -842,6 +1094,7 @@ export async function runOperationalWatch({
   const state = stateStore.read(emptyWatchState());
   const nextConditions = { ...(state.conditions || {}) };
   let nextCampaignScope = state.lastCampaignScope ?? null;
+  let nextMeshSnapshot = state.lastMeshSnapshot ?? null;
 
   const domainResults = {};
   const detectedByKey = new Map();
@@ -849,7 +1102,7 @@ export async function runOperationalWatch({
 
   const probedEntries = await Promise.all(selected.map(async domain => {
     try {
-      const probed = await probeDomain(domain, { exec, state, now, config: mergedConfig });
+      const probed = await probeDomain(domain, { exec, state, now, config: mergedConfig, fetchImpl });
       return { domain, ok: true, probed };
     } catch (error) {
       const message = error.message || String(error);
@@ -870,6 +1123,9 @@ export async function runOperationalWatch({
       succeededDomains.add(entry.domain);
       if (entry.domain === 'project-manager' && entry.probed.campaignScope !== undefined) {
         nextCampaignScope = entry.probed.campaignScope;
+      }
+      if (entry.domain === 'mesh-activity' && entry.probed.meshSnapshot !== undefined) {
+        nextMeshSnapshot = entry.probed.meshSnapshot;
       }
       domainResults[entry.domain] = { ok: true, detected: entry.probed.conditions.length };
       for (const condition of entry.probed.conditions) detectedByKey.set(condition.key, condition);
@@ -979,6 +1235,7 @@ export async function runOperationalWatch({
       schemaVersion: 1,
       lastRunAt: nowIso,
       lastCampaignScope: nextCampaignScope,
+      lastMeshSnapshot: nextMeshSnapshot,
       conditions: nextConditions,
     });
   }

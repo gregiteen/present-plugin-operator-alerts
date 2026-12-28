@@ -309,7 +309,7 @@ export async function pollTelegramReplies({ config = loadConfig(), now = Date.no
   return { ok: true, status: 'queued', received, reason: handoff.status };
 }
 
-const CHANNEL_BODY_LIMITS = { os: 1000, sms: 1400, slack: 3000, discord: 3900, telegram: 3800, webpush: 2400 };
+const CHANNEL_BODY_LIMITS = { os: 1000, sms: 1400, slack: 3000, discord: 3900, telegram: 3800, webpush: 2400, whatsapp: 3800 };
 const escapeEntities = value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 function formatDeliveryMessage({ title, message, context, sourceUrl, incidentId, channel, config }) {
@@ -469,6 +469,61 @@ const ADAPTERS = {
   async webpush(alert, cfg, ctx) {
     const { sendWebPush } = await import('./webpush.mjs');
     return sendWebPush(alert, cfg, ctx);
+  },
+
+  // WhatsApp Option B (Linked-Device Local/Mesh Bridge — zero Meta Business account required)
+  // with optional Meta Graph Cloud API mode when phone_number_id is configured.
+  async whatsapp({ title, message, eventId, severity, source }, cfg, ctx) {
+    const to = await need(cfg, 'to', ctx.cwd, 'whatsapp');
+    const mode = cfg.mode === 'cloud-api' || cfg.phone_number_id ? 'cloud-api' : 'linked-bridge';
+    if (mode === 'linked-bridge' && !cfg.url_secret) {
+      throw new Error('WhatsApp linked-bridge requires url_secret (Auth secret pointing to mesh/local WhatsApp bridge endpoint)');
+    }
+    if (ctx.dry) return { dry: true, to, mode };
+    const text = `${title}\n\n${message}${severity || source ? `\n\n(${severity || 'info'} · ${source || 'alert'})` : ''}`;
+    if (mode === 'cloud-api') {
+      const phoneId = String(cfg.phone_number_id || '').trim();
+      if (!/^[0-9]{6,24}$/.test(phoneId)) throw new Error('whatsapp cloud-api requires numeric phone_number_id');
+      const token = await need(cfg, 'key_secret', ctx.cwd, 'whatsapp');
+      const r = await post(`https://graph.facebook.com/v21.0/${phoneId}/messages`, {
+        messaging_product: 'whatsapp',
+        to: String(to).replace(/[^\d]/g, ''),
+        type: 'text',
+        text: { body: text },
+      }, { Authorization: `Bearer ${token}` }, ctx);
+      const msgId = r?.messages?.[0]?.id;
+      if (!msgId) throw new Error('WhatsApp Cloud API acceptance could not be verified');
+      return { accepted: true, provider_id: msgId };
+    }
+    const bridgeUrl = await need(cfg, 'url_secret', ctx.cwd, 'whatsapp');
+    const dest = new URL(bridgeUrl);
+    const isMeshOrLocal = dest.protocol === 'https:' ||
+      (dest.protocol === 'http:' && (/^(127\.0\.0\.1|localhost)$/.test(dest.hostname) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(dest.hostname)));
+    if (!isMeshOrLocal || dest.username || dest.password) {
+      throw new Error('WhatsApp linked-bridge endpoint must be HTTPS or an enrolled loopback/100.64.0.0/10 mesh address without inline credentials');
+    }
+    const token = cfg.key_secret ? await secret(cfg.key_secret, ctx.cwd) : null;
+    ctx.attempted = true;
+    const res = await fetch(dest.href, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ to, text, title, message, event_id: eventId, severity, source }),
+      signal: AbortSignal.timeout(10000),
+      redirect: 'error',
+    });
+    const rawText = await res.text();
+    if (!res.ok) throw new Error(`WhatsApp bridge rejected the request (HTTP ${res.status})`);
+    let parsed = {};
+    try { parsed = JSON.parse(rawText); } catch {}
+    const providerId = parsed?.id || parsed?.message_id || parsed?.key?.id || null;
+    if (!providerId && parsed?.ok !== true && parsed?.accepted !== true) {
+      throw new Error('WhatsApp bridge acceptance could not be verified');
+    }
+    return { accepted: true, ...(providerId ? { provider_id: String(providerId) } : {}) };
   },
 
   async webhook({ title, message, eventId, severity, source }, cfg, ctx) {

@@ -5,16 +5,16 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from '@gregiteen/ssss-cli/frontmatter';
 import { runPushCommand } from './push-cli.mjs';
 import { mountPushRoutes, PUSH_PATH } from './push-http.mjs';
 import { pushSettings, pushSubscriptionStore } from './push-subscriptions.mjs';
-import { PluginStateStore } from './ssss-store.mjs';
+import { nativeHostRoot, PluginStateStore } from './ssss-store.mjs';
 import { loadPushKeys, sendWebPush, VAPID_SECRET } from './webpush.mjs';
 
 const require = createRequire(import.meta.url);
+const express = createRequire(path.join(nativeHostRoot, 'package.json'))('express');
 const ece = createRequire(require.resolve('web-push'))('http_ece');
 const gatewayOrigin = 'https://push.example.test';
 const config = { endpoint_origins: [gatewayOrigin], navigate: 'https://remote.example.test/alerts' };

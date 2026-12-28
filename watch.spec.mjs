@@ -7,8 +7,11 @@ import {
   WATCH_DOMAINS,
   evaluateAuthQuota,
   evaluateCapacityCloudroom,
+  evaluateDeviceInput,
+  evaluateExternalSecurity,
   evaluateGitDrift,
   evaluateLessonReview,
+  evaluateMeshActivity,
   evaluateMetaHarness,
   evaluateProjectManager,
   parseCliJson,
@@ -363,7 +366,7 @@ describe('operational watch deduplication, auto-clearing, and responder safety',
       config: { enabled: true, skip_sources: [], cooldown_hours: 6, max_per_hour: 4 },
     });
     expect(loopDecision).toEqual({ status: 'skipped', reason: 'failure in the responder itself' });
-    expect(WATCH_DOMAINS).toHaveLength(6);
+    expect(WATCH_DOMAINS).toHaveLength(8);
   });
 
   it('binds operational watch alerts with verified origin via WATCH_ORIGIN and keeps distinct responder condition keys', async () => {
@@ -492,5 +495,161 @@ describe('operational watch with intentionally inactive owning plugins', () => {
     expect(result.ok).toBe(false);
     expect(result.domains['meta-harness'].ok).toBe(false);
     expect(result.domains['meta-harness'].inactive).toBeUndefined();
+  });
+});
+
+
+describe('external-security and mesh-activity operational watch domains', () => {
+  it('flags high-signal Hacker News CVE stories and critical security advisories without responder loops', () => {
+    const conditions = evaluateExternalSecurity({
+      hnStories: [
+        { objectID: '42001', title: 'Critical CVE-2026-9999 RCE in OpenSSH', points: 185, url: 'https://example.test/cve' },
+        { objectID: '42002', title: 'Low-score rumor about vulnerability', points: 12 },
+        { objectID: '42003', title: 'Show HN: Homemade sourdough tracker', points: 320 },
+      ],
+      securityStatus: {
+        findings: [
+          { id: 'OSV-2026-101', severity: 'critical', title: 'Critical lockfile advisory' },
+          { id: 'LOW-1', severity: 'low', title: 'Minor hygiene note' },
+        ],
+      },
+    });
+    expect(conditions.map(c => c.key)).toEqual([
+      'external-security:hn:42001',
+      'external-security:advisory:OSV-2026-101',
+    ]);
+    expect(conditions.every(c => c.respond === false && c.owner === 'security')).toBe(true);
+  });
+
+  it('tracks mesh device online/offline transitions and new devices across enrolled nodes', () => {
+    const initial = evaluateMeshActivity({
+      nodes: [
+        { hostname: 'cloud.mesh.ultrachat.app', online: true, os: 'linux' },
+        { hostname: 'macmini.mesh.ultrachat.app', online: true, os: 'macOS' },
+        { hostname: 'chromebook.mesh.ultrachat.app', online: false, os: 'linux' },
+      ],
+    });
+    expect(initial.conditions).toEqual([]);
+    expect(initial.snapshot['cloud.mesh.ultrachat.app'].online).toBe(true);
+
+    const next = evaluateMeshActivity(
+      {
+        nodes: [
+          { hostname: 'cloud.mesh.ultrachat.app', online: true, os: 'linux' },
+          { hostname: 'macmini.mesh.ultrachat.app', online: false, os: 'macOS' },
+          { hostname: 'chromebook.mesh.ultrachat.app', online: true, os: 'linux' },
+          { hostname: 'iphone.mesh.ultrachat.app', online: true, os: 'iOS' },
+        ],
+      },
+      { state: { lastMeshSnapshot: initial.snapshot } },
+    );
+    expect(next.conditions.map(c => c.key)).toEqual([
+      'mesh-activity:offline:macmini.mesh.ultrachat.app',
+      'mesh-activity:online:chromebook.mesh.ultrachat.app',
+      'mesh-activity:joined:iphone.mesh.ultrachat.app',
+    ]);
+  });
+
+  it('runs external-security and mesh-activity end-to-end with injected fetch and persists mesh snapshot', async () => {
+    const writes = [];
+    const sent = [];
+    let currentState = { schemaVersion: 1, lastRunAt: null, lastCampaignScope: null, lastMeshSnapshot: null, conditions: {} };
+    const stateStore = {
+      read: () => currentState,
+      writeInProcess: async next => { currentState = next; writes.push(next); },
+    };
+    const exec = async args => {
+      if (args[0] === 'mesh') {
+        return { exitCode: 0, json: { nodes: [{ hostname: 'cloud.mesh.ultrachat.app', online: true, os: 'linux' }] } };
+      }
+      if (args[0] === 'security') {
+        return { exitCode: 0, json: { findings: [] } };
+      }
+      return { exitCode: 0, json: {} };
+    };
+    const fetchImpl = async () => ({
+      ok: true,
+      json: async () => ({
+        hits: [{ objectID: '55001', title: 'Zero-day in OpenSSL 3.x', points: 210, url: 'https://example.test/openssl' }],
+      }),
+    });
+    const send = async payload => {
+      sent.push(payload);
+      return [{ status: 'accepted', incident_id: 'inc-sec-1' }];
+    };
+
+    const result = await runOperationalWatch({
+      domains: ['external-security', 'mesh-activity'],
+      exec,
+      fetchImpl,
+      send,
+      notifyConfig: { os: { enabled: true } },
+      stateStore,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.domains['external-security']).toEqual({ ok: true, detected: 1 });
+    expect(result.domains['mesh-activity']).toEqual({ ok: true, detected: 0 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].title).toContain('Zero-day in OpenSSL 3.x');
+    expect(writes.at(-1).lastMeshSnapshot['cloud.mesh.ultrachat.app'].online).toBe(true);
+  });
+});
+
+describe('evaluateAuthQuota keyring_locked and disabledHarnesses', () => {
+  it('alerts immediately on enabled agy keyring_locked and ignores operator-disabled harnesses', () => {
+    const conditions = evaluateAuthQuota({
+      status: {
+        agents: [
+          { id: 'agy', name: 'Antigravity', installed: true, authenticated: false, authReason: 'keyring_locked' },
+          { id: 'claude', name: 'Claude Code', installed: true, authenticated: false },
+        ],
+      },
+      disabledHarnesses: ['claude', 'codex'],
+    });
+    const agyAlert = conditions.find(c => c.key === 'auth-quota:keyring-locked:agy');
+    expect(agyAlert).toBeTruthy();
+    expect(agyAlert.severity).toBe('high');
+    expect(agyAlert.title).toBe('Harness keyring locked: Antigravity');
+    expect(agyAlert.message).toMatch(/keyring_locked/);
+    expect(conditions.find(c => c.key.includes(':claude'))).toBeUndefined();
+  });
+});
+
+describe('Phase 4 WhatsApp Option B linked-device bridge and device-input watch', () => {
+  it('includes webpush, sms, and whatsapp in watch channel fan-out and dry-runs whatsapp Option B', async () => {
+    const channels = resolveWatchChannels({
+      os: { enabled: true },
+      telegram: { key_secret: 'TELEGRAM_BOT_TOKEN', to: '12345' },
+      webpush: { endpoint_origins: ['https://present.gregiteen.xyz'] },
+      sms: { key_secret: 'TELNYX_API_KEY', from: '+15550000199', to: '+15550000100' },
+      whatsapp: { url_secret: 'WHATSAPP_BRIDGE_URL', to: '+15550000100' },
+    });
+    expect(channels).toEqual(['os', 'telegram', 'webpush', 'sms', 'whatsapp']);
+
+    const dry = await sendNotification({
+      title: 'Present Alert',
+      message: 'WhatsApp Option B dry-run verification',
+      channels: ['whatsapp'],
+      dry: true,
+      config: { whatsapp: { url_secret: 'WHATSAPP_BRIDGE_URL', to: '+15550000100' } },
+    });
+    expect(dry[0]).toMatchObject({ channel: 'whatsapp', status: 'dry-run', dry: true, mode: 'linked-bridge', to: '+15550000100' });
+  });
+
+  it('evaluates device-input anomalies and microphone blocks across mesh fleet', () => {
+    const found = evaluateDeviceInput({
+      fleet: {
+        rows: [
+          { hostname: 'macmini', unexpectedInput: true, audioInputBlocked: true },
+          { hostname: 'cloud', unexpectedInput: false },
+        ],
+      },
+      sessions: { sessions: Array.from({ length: 14 }, (_, i) => ({ sessionId: `s-${i}` })) },
+    });
+    expect(found.map(c => c.key)).toEqual([
+      'device-input:unexpected-input:macmini',
+      'device-input:mic-blocked:macmini',
+      'device-input:session-surge',
+    ]);
   });
 });
