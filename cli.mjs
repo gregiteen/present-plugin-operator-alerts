@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { sendNotification, loadConfig, readNotificationLedger, setNotificationChannel, notificationStatus, acknowledgeReceipt,
-  listIncidents, getIncident, reviewIncident, pollTelegramReplies } from './notify-core.mjs';
+  listIncidents, getIncident, reviewIncident, reviewAllIncidents, pollTelegramReplies } from './notify-core.mjs';
 import { readResponderConfig, writeResponderConfig, readResponderLog, RESPONDER_SOURCE } from './responder.mjs';
 import { runPushCommand } from './push-cli.mjs';
 import { systemdFailureContext, verifyLocalOwner } from './source-context.mjs';
@@ -25,6 +25,7 @@ const USAGE = `usage:
   total-recall alerts incidents --state unreviewed|archived [--cursor CURSOR] [--limit N] [--json]
   total-recall alerts incident --id OPAQUE_ID [--json]  read exact safe details for one incident
   total-recall alerts review-incident --id OPAQUE_ID [--json]  mark an incident reviewed
+  total-recall alerts review-all [--before ISO] [--source S] [--json]  mark all matching unreviewed incidents reviewed
   total-recall alerts telegram-replies [--json]  route authenticated decision replies
   total-recall alerts watch [--domains LIST] [--dry-run] [--json]  check operational domains and emit deduplicated, auto-clearing alerts
   total-recall alerts push-key --server ORIGIN --credential AUTH_NAME [--json]
@@ -95,6 +96,16 @@ async function execute(argv = []) {
     const options = args.slice(1).filter(arg => arg !== '--json');
     if (options.length !== 2 || options[0] !== '--id') throw new Error('An opaque incident ID is required.');
     console.log(JSON.stringify(await reviewIncident(options[1])));
+    return;
+  }
+  if (sub === 'review-all') {
+    const options = args.slice(1).filter(arg => arg !== '--json');
+    if (options.some((arg, i) => !['--before', '--source'].includes(arg) && !['--before', '--source'].includes(options[i - 1]))
+        || (options.includes('--before') && !a.before)
+        || (options.includes('--source') && !a.source)) {
+      throw new Error('Use review-all [--before ISO] [--source S] [--json]');
+    }
+    console.log(JSON.stringify(await reviewAllIncidents({ before: a.before ?? null, source: a.source ?? null })));
     return;
   }
   if (sub === 'telegram-replies') {

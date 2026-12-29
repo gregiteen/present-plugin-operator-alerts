@@ -295,7 +295,7 @@ describe('operator-alerts manifest', () => {
     expect(m.id).toBe('operator-alerts');
     expect(typeof cli.run).toBe('function');
     expect(m.cli.subcommands.map((s) => s.name)).toEqual([
-      'send', 'test', 'config', 'log', 'responder', 'responder-reconcile', 'responder-owner', 'status', 'acknowledge', 'incidents', 'incident', 'review-incident',
+      'send', 'test', 'config', 'log', 'responder', 'responder-reconcile', 'responder-owner', 'status', 'acknowledge', 'incidents', 'incident', 'review-incident', 'review-all',
       'push-key', 'push-subscribe', 'push-unsubscribe', 'telegram-replies', 'watch',
     ]);
     expect(m.cli.subcommands.filter(s => s.sensitive_output).map(s => s.name)).toEqual(['send', 'test', 'config', 'log', 'responder-owner']);
@@ -532,6 +532,11 @@ describe('clickable incident inbox', () => {
     expect(firstReview).toEqual(secondReview);
     expect(firstReview.incident.reviewedAt).toEqual(expect.any(String));
     expect(listIncidents({ state: 'archived', limit: 100 }).incidents.filter(incident => incident.id === id)).toEqual([firstReview.incident]);
+
+    const { reviewAllIncidents } = await core();
+    const bulk = await reviewAllIncidents();
+    expect(bulk).toEqual({ ok: true, reviewedCount: 7, remainingUnreviewed: 0 });
+    expect(listIncidents({ state: 'unreviewed', limit: 100 }).incidents).toEqual([]);
   });
 
   it('keeps browser project incidents separate from the Mac notification inbox', async () => {

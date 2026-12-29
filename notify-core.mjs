@@ -185,6 +185,38 @@ export async function reviewIncident(id) {
   throw new Error('Could not record incident review.');
 }
 
+export async function reviewAllIncidents({ before = null, source = null } = {}) {
+  let beforeIso = null;
+  if (before !== null && before !== undefined) {
+    const parsed = Date.parse(before);
+    if (typeof before !== 'string' || !Number.isFinite(parsed)) throw new Error('Invalid --before timestamp.');
+    beforeIso = new Date(parsed).toISOString();
+  }
+  const sourceFilter = source !== null && source !== undefined ? ownerId(source) : null;
+  if (source !== null && source !== undefined && !sourceFilter) throw new Error('Invalid --source filter.');
+  const dir = readableIncidentDirectory();
+  const records = listPluginStates(dir, 'operator-alerts')
+    .map(item => item?.value)
+    .filter(value => value && incidentIdPattern.test(value.id) && typeof value.createdAt === 'string' &&
+      Number.isFinite(Date.parse(value.createdAt)) && !Number.isFinite(Date.parse(value.reviewedAt)));
+  let reviewedCount = 0;
+  let skippedCount = 0;
+  const toReview = [];
+  for (const value of records) {
+    const createdIso = new Date(value.createdAt).toISOString();
+    if (beforeIso && createdIso > beforeIso) { skippedCount += 1; continue; }
+    if (sourceFilter && ownerId(value.source) !== sourceFilter) { skippedCount += 1; continue; }
+    toReview.push(value.id);
+  }
+  const batchSize = 16;
+  for (let i = 0; i < toReview.length; i += batchSize) {
+    const batch = toReview.slice(i, i + batchSize);
+    await Promise.all(batch.map(id => reviewIncident(id)));
+    reviewedCount += batch.length;
+  }
+  return { ok: true, reviewedCount, remainingUnreviewed: skippedCount };
+}
+
 function isUsageSignal(source, eventId, title) {
   return (source === 'meta-harness' && /^meta-harness-(runaway|usage|wall)-/.test(eventId || '')) ||
     (source === 'ai-models' && /^Ecosystem Spend\/Velocity Alert\b/.test(title));

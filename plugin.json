@@ -224,6 +224,27 @@
         ]
       },
       {
+        "name": "review-all",
+        "description": "Mark all matching unreviewed incidents reviewed",
+        "timeout_ms": 120000,
+        "effect": "write",
+        "output": "json",
+        "args": [
+          {
+            "name": "before",
+            "flag": "--before",
+            "type": "string",
+            "label": "Only review incidents created at or before this ISO timestamp"
+          },
+          {
+            "name": "source",
+            "flag": "--source",
+            "type": "string",
+            "label": "Only review incidents from this source"
+          }
+        ]
+      },
+      {
         "name": "push-key",
         "description": "Read the Web Push public key for a paired device",
         "effect": "read",
