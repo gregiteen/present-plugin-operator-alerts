@@ -11,7 +11,7 @@ Operator alert dispatcher across desktop notifications, SMS, and webhook endpoin
 
 ## When to Use
 
-Use the `operator-alerts` Total Recall plugin (`total-recall alerts`) instead of ad-hoc scripts or raw commands whenever working on operator alerts tasks.
+Use the `operator-alerts` Present plugin (`total-recall alerts`) instead of ad-hoc scripts or raw commands whenever working on operator alerts tasks.
 
 The scheduled reconciler checks active responses even while new attempts are rate-limited. It can stop an unattended Metaharness stall after a full dispatch lease and waits for terminal evidence before retrying the same alert. Jobs with pending operator questions or approvals keep waiting for the operator.
 

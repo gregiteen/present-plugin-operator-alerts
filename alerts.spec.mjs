@@ -306,6 +306,13 @@ describe('operator-alerts manifest', () => {
       expect.objectContaining({ id: 'home', kind: 'panel', module: 'ui/home.js' }),
       ...['push-key', 'push-subscribe', 'push-unsubscribe'].map(id => expect.objectContaining({ id, kind: 'panel', module: 'ui/push.js' })),
     ]);
+    for (const rel of ['ui/home.js', 'ui/push.js']) {
+      const uiSrc = fs.readFileSync(path.join(path.dirname(pluginJsonPath), rel), 'utf8');
+      expect(uiSrc).not.toMatch(/<input[^>]*type\s*=\s*["']?password/i);
+    }
+    const pushUiSrc = fs.readFileSync(path.join(path.dirname(pluginJsonPath), 'ui/push.js'), 'utf8');
+    expect(pushUiSrc).toContain("credentials: 'same-origin'");
+    expect(pushUiSrc).not.toContain('Authorization: `Bearer');
   });
 });
 

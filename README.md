@@ -56,17 +56,17 @@ The Home theme lives in [DESIGN.md](DESIGN.md). Four [SSSS UI blocks](ui/chunks)
 
 ## Use it two ways
 
-A project can vendor the plugin source through Total Recall.
+A project can vendor the plugin source through Present.
 
 **Add it to a project (for apps you build and ship).** From the project directory:
 
 ```sh
-total-recall plugin vendor https://github.com/gregiteen/tr-plugin-operator-alerts.git 
+total-recall plugin vendor https://github.com/gregiteen/present-plugin-operator-alerts.git 
 ```
 
 This records copied source in `bricks/operator-alerts` and `tr-bricks.json`. Run the capability's own acceptance checks with the dependencies required by the selected entry point. Use `total-recall plugin bricks` to inspect installed bricks.
 
-**Use it directly with Total Recall (for your own machines and workflow).** Install it with `total-recall plugin install https://github.com/gregiteen/tr-plugin-operator-alerts.git` and run `total-recall alerts`. Manage its credentials with `total-recall auth secret` and its skills with `total-recall skill`.
+**Use it directly with Present (for your own machines and workflow).** Install it with `total-recall plugin install https://github.com/gregiteen/present-plugin-operator-alerts.git` and run `total-recall alerts`. Manage its credentials with `total-recall auth secret` and its skills with `total-recall skill`.
 
 Native-only state: new installations use validated SSSS records and the shared auth owner. Legacy imports and compatibility fallback formats are not supported.
 
@@ -102,7 +102,7 @@ total-recall alerts send --title T --message M --no-respond   # deliver only
 
 ## Operational watch
 
-`total-recall alerts watch [--domains LIST] [--dry-run] [--json]` reuses verified Total Recall plugins to monitor six operational domains and emit deduplicated, auto-clearing OS and Telegram alerts:
+`total-recall alerts watch [--domains LIST] [--dry-run] [--json]` reuses verified Present plugins to monitor six operational domains and emit deduplicated, auto-clearing OS and Telegram alerts:
 
 - `lesson-review`: Lesson Review pauses, active holds, workspace fix holds, and sustained queue stalls or elevated failures.
 - `meta-harness`: Stalled active sessions, stalled or quota-blocked reviews, and recent non-archived `canRetry: false` dead-ends.
