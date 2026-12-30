@@ -29,6 +29,11 @@ total-recall alerts push-subscribe --server ORIGIN --credential AUTH_NAME --json
 total-recall alerts push-unsubscribe --server ORIGIN --credential AUTH_NAME --id ID --json
 total-recall alerts telegram-replies  # Collect replies on the selected node
 total-recall alerts watch [--domains LIST] [--dry-run] [--json]  # Deduplicated, auto-clearing operational watch across verified plugins
+total-recall alerts responder-owner  # Inspect or set the alert responder owner node
+total-recall alerts incidents  # List active and recent alert incidents
+total-recall alerts acknowledge <id>  # Acknowledge an active incident
+total-recall alerts review-incident <id>  # Review one incident and its evidence
+total-recall alerts review-all  # Review all open alert incidents
 ```
 
 ## What deserves an alert
