@@ -34,7 +34,7 @@ const RESOLUTION_SCHEMA = {
   },
 };
 
-/** System Monitor alerts are repair jobs: Metaharness runs them only on Claude Opus or Codex gpt-6.2-sol. */
+/** System Monitor alerts use the configured Metaharness repair routing profile. */
 export const isRepairAlert = record => record?.source === 'system-monitor';
 
 /** Metaharness owns the choice of harness and the run. The task goes in on stdin, never on a command line. */

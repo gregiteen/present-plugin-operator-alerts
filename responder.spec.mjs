@@ -201,12 +201,12 @@ describe('send and runner', () => {
       sourceContext: { origin: { source: 'system-monitor', verified: true } } };
     await respondToAlert(monitor, { spawn: fakeSpawn(), now });
     const run = harness({
-      route: { ok: true, selected: 'claude', model: 'claude-opus-5-5', candidates: [{ harness: 'codex', model: 'gpt-6.2-sol' }] },
+      route: { ok: true, selected: 'claude', model: 'fixture-model-a', candidates: [{ harness: 'codex', model: 'fixture-model-b' }] },
       dispatch: { ok: true, job: 'job-r' }, watch: { status: { state: 'running' } },
     });
     expect(await runResponse(recordPath(conditionKey(monitor)), { run, submit: run.submit, resolveOwner: registeredOwner, settleMs: 0 })).toMatchObject({ status: 'dispatched', agent: 'claude' });
     expect(run.mock.calls[0][1]).toEqual(expect.arrayContaining(['--role', 'repair']));
-    expect(run.submittedRecords[0]).toMatchObject({ agent: 'claude', model: 'claude-opus-5-5', source: 'system-monitor' });
+    expect(run.submittedRecords[0]).toMatchObject({ agent: 'claude', model: 'fixture-model-a', source: 'system-monitor' });
 
     // Other alerts carry no repair role.
     writeResponderConfig({ enabled: true, workspace: '/srv/work' });

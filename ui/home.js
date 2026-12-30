@@ -314,12 +314,26 @@ export class OperatorAlertsHome extends HTMLElement {
     if (state !== this.incidentState) return;
     const list = this.element('incidents');
     const focused = this.shadowRoot.activeElement?.dataset.incident;
-    const items = data.incidents.map(row => {
+    // Group repeated incidents with the same source and title so noisy conditions stay compact.
+    const groups = [];
+    const seen = new Map();
+    for (const row of data.incidents) {
+      const key = `${row.source || 'Operator alert'}::${String(row.title || '').trim().toLowerCase()}`;
+      const existing = seen.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        const entry = { row, count: 1 };
+        seen.set(key, entry);
+        groups.push(entry);
+      }
+    }
+    const items = groups.map(({ row, count }) => {
       const item = document.createElement('li');
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.incident = row.id;
-      button.textContent = row.title;
+      button.textContent = count > 1 ? `${row.title} (×${count})` : row.title;
       button.disabled = this.loading;
       button.addEventListener('click', () => this.openIncident(row.id));
       const meta = document.createElement('div');
@@ -328,6 +342,12 @@ export class OperatorAlertsHome extends HTMLElement {
       const source = document.createElement('span');
       source.textContent = row.source || 'Operator alert';
       meta.append(source);
+      if (count > 1) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = `${count} repeats`;
+        meta.append(badge);
+      }
       item.append(button, meta);
       return item;
     });

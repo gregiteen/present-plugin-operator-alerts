@@ -653,3 +653,63 @@ describe('Phase 4 WhatsApp Option B linked-device bridge and device-input watch'
     ]);
   });
 });
+
+describe('cloudroom alternating-flap suppression', () => {
+  it('requires sustained checks to alert and clear oscillating cloudroom capacity states', async () => {
+    const store = memoryStore();
+    const sent = [];
+    const send = vi.fn(async opts => {
+      sent.push(opts);
+      return opts.channels.map(channel => ({ channel, status: 'accepted', event_id: opts.eventId, incident_id: 'd'.repeat(64) }));
+    });
+    const review = vi.fn(async () => ({ ok: true }));
+    const notifyConfig = { os: { enabled: true } };
+
+    let probeOk = true;
+    const exec = vi.fn(async args => {
+      const cmd = args.join(' ');
+      if (cmd === 'meta-harness capacity-status --all --json') {
+        return { exitCode: 0, json: { ok: true, nodes: [] } };
+      }
+      if (cmd === 'meta-harness capacity-status --cloudroom --json') {
+        return probeOk
+          ? { exitCode: 0, json: { ok: true, eligiblePairs: 11, accounts: [{ harness: 'codex', state: 'connected' }, { harness: 'claude', state: 'missing', reason: 'account-not-connected' }] } }
+          : { exitCode: 1, json: { ok: false, eligiblePairs: 0, accounts: [] } };
+      }
+      if (cmd === 'system-monitor capacity --json') return { exitCode: 0, json: { sample: { loadPerCore: 0.4, diskFree: 50 * 1024 ** 3 } } };
+      if (cmd === 'cloudroom status --json') {
+        return { exitCode: 0, json: { ok: true, core: { reachable: true, ready: true, health: { storage: { level: 'normal' } } }, localCli: { state: 'ok' } } };
+      }
+      throw new Error(`Unexpected command ${cmd}`);
+    });
+
+    // Cycle 1: claude missing (pending, no alert yet)
+    probeOk = true;
+    const r1 = await runOperationalWatch({ domains: ['capacity-cloudroom'], now: 1_000, exec, send, review, stateStore: store, notifyConfig });
+    expect(r1.actions).toEqual([expect.objectContaining({ key: 'cloudroom:account-degraded:claude', action: 'pending' })]);
+    expect(sent).toHaveLength(0);
+
+    // Cycle 2: claude missing again (alerts once!)
+    const r2 = await runOperationalWatch({ domains: ['capacity-cloudroom'], now: 2_000, exec, send, review, stateStore: store, notifyConfig });
+    expect(r2.actions).toEqual([expect.objectContaining({ key: 'cloudroom:account-degraded:claude', action: 'alerted' })]);
+    expect(sent).toHaveLength(1);
+
+    // Cycle 3: transient probe failure -> no-eligible-accounts is pending, claude alert is clear-pending (NO new messages!)
+    probeOk = false;
+    const r3 = await runOperationalWatch({ domains: ['capacity-cloudroom'], now: 3_000, exec, send, review, stateStore: store, notifyConfig });
+    expect(r3.actions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'cloudroom:no-eligible-accounts', action: 'pending' }),
+      expect.objectContaining({ key: 'cloudroom:account-degraded:claude', action: 'clear-pending' }),
+    ]));
+    expect(sent).toHaveLength(1);
+
+    // Cycle 4: probe recovers -> claude alert stays deduplicated, no-eligible-accounts transient-cleared (STILL 1 total message!)
+    probeOk = true;
+    const r4 = await runOperationalWatch({ domains: ['capacity-cloudroom'], now: 4_000, exec, send, review, stateStore: store, notifyConfig });
+    expect(r4.actions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'cloudroom:account-degraded:claude', action: 'deduplicated' }),
+      expect.objectContaining({ key: 'cloudroom:no-eligible-accounts', action: 'transient-cleared' }),
+    ]));
+    expect(sent).toHaveLength(1);
+  });
+});

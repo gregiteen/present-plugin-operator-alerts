@@ -549,7 +549,8 @@ export function evaluateCapacityCloudroom({ capacity, fleetCapacity, cloudroomCa
         message: safeAlertText(cloudroomCapacity.error || 'Cloudroom reports 0 eligible harness/model pairs.', 200),
         owner: 'cloudroom',
         respond: false,
-        sustainedRequired: 1,
+        sustainedRequired: config.sustainedChecks,
+        clearAfterChecks: config.sustainedChecks,
         operation: 'meta-harness capacity-status --cloudroom',
         evidenceSummary: `ok=${cloudroomCapacity.ok}, eligiblePairs=${cloudroomCapacity.eligiblePairs ?? 0}`,
       });
@@ -564,7 +565,8 @@ export function evaluateCapacityCloudroom({ capacity, fleetCapacity, cloudroomCa
         message: `Cloudroom ${account.harness} account is ${account.state || 'unavailable'} (${account.reason || 'unconnected'}).`,
         owner: 'cloudroom',
         respond: false,
-        sustainedRequired: 1,
+        sustainedRequired: config.sustainedChecks,
+        clearAfterChecks: config.sustainedChecks,
         operation: 'meta-harness capacity-status --cloudroom',
         evidenceSummary: `harness=${account.harness}, state=${account.state}, reason=${account.reason}`,
       });
@@ -1146,7 +1148,11 @@ export async function runOperationalWatch({
     const needed = condition.sustainedRequired ?? 1;
 
     if (prior?.status === 'alerted') {
-      nextConditions[condition.key] = { ...prior, consecutiveHits, lastSeenAt: nowIso, title: condition.title, severity: condition.severity };
+      nextConditions[condition.key] = {
+        ...prior, consecutiveHits, consecutiveMisses: 0, lastSeenAt: nowIso,
+        title: condition.title, severity: condition.severity,
+        ...(condition.clearAfterChecks ? { clearAfterChecks: condition.clearAfterChecks } : {}),
+      };
       actions.push({ key: condition.key, domain: condition.domain, action: 'deduplicated', eventId: prior.eventId, consecutiveHits });
       continue;
     }
@@ -1183,9 +1189,10 @@ export async function runOperationalWatch({
     const accepted = dry || delivery.some(row => row.status === 'accepted' || row.status === 'duplicate');
     if (accepted) {
       nextConditions[condition.key] = {
-        key: condition.key, domain: condition.domain, status: 'alerted', consecutiveHits, episode, eventId,
+        key: condition.key, domain: condition.domain, status: 'alerted', consecutiveHits, consecutiveMisses: 0, episode, eventId,
         incidentId, firstSeenAt: isFreshEpisode ? nowIso : prior.firstSeenAt, lastSeenAt: nowIso,
         alertedAt: nowIso, clearedAt: null, title: condition.title, severity: condition.severity, owner: condition.owner,
+        ...(condition.clearAfterChecks ? { clearAfterChecks: condition.clearAfterChecks } : {}),
       };
     }
     actions.push({
@@ -1204,6 +1211,13 @@ export async function runOperationalWatch({
       continue;
     }
     if (entry.status === 'alerted') {
+      const clearAfter = entry.clearAfterChecks ?? 1;
+      const consecutiveMisses = (entry.consecutiveMisses ?? 0) + 1;
+      if (consecutiveMisses < clearAfter) {
+        nextConditions[key] = { ...entry, consecutiveMisses, lastSeenAt: nowIso };
+        actions.push({ key, domain: entry.domain, action: 'clear-pending', consecutiveMisses, clearAfterChecks: clearAfter });
+        continue;
+      }
       const clearEventId = `${entry.eventId}:cleared`;
       await send({
         title: `Cleared: ${entry.title}`.slice(0, 200),
@@ -1225,7 +1239,7 @@ export async function runOperationalWatch({
       if (!dry && entry.incidentId) {
         try { await review(entry.incidentId); } catch { /* already archived or absent */ }
       }
-      nextConditions[key] = { ...entry, status: 'cleared', clearedAt: nowIso, consecutiveHits: 0 };
+      nextConditions[key] = { ...entry, status: 'cleared', clearedAt: nowIso, consecutiveHits: 0, consecutiveMisses: 0 };
       actions.push({ key, domain: entry.domain, action: dry ? 'would-clear' : 'cleared', eventId: clearEventId });
     }
   }
