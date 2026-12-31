@@ -129,6 +129,41 @@ function safeIncidentSummary(value) {
   };
 }
 
+/** Native operator-only global summary. This is not an account-scoped ledger.
+ * The Present Home route must authorize the local/global operator before
+ * dispatch. Only fixed counts are returned; no names, sources, text or IDs.
+ * This read never acknowledges, archives, sends, dispatches or checks routes.
+ */
+export function projectHomeAlertSummary(records) {
+  const summary={ok:true,coverage:'observed',unreviewed:0,reviewed:0,critical:0,high:0,info:0,unknown:0};
+  if (!Array.isArray(records)) throw new Error('Invalid alert evidence');
+  for (const {value} of records) {
+    if (!value || !incidentIdPattern.test(value.id) || typeof value.createdAt!=='string' || !Number.isFinite(Date.parse(value.createdAt))) {
+      summary.coverage='partial'; continue;
+    }
+    if (Number.isFinite(Date.parse(value.reviewedAt))) { summary.reviewed++; continue; }
+    summary.unreviewed++;
+    if (['critical','high','info'].includes(value.severity)) summary[value.severity]++;
+    else summary.unknown++;
+  }
+  if (!records.length) summary.coverage='unobserved';
+  return summary;
+}
+
+export function readNativeHomeAlertSummary(args) {
+  if (!Array.isArray(args) || args.length>1 || args.some(arg=>arg!=='--json')) {
+    throw new Error('Invalid native alert summary arguments');
+  }
+  // Reject an expressly selected non-global plugin-state namespace rather than
+  // falling back to the private operator inbox. Host authorization is required
+  // independently even when no HTTP scope environment is available.
+  if (process.env.TR_PLUGIN_STATE_DIR) {
+    const selectedBrain=path.resolve(process.env.TR_PLUGIN_STATE_DIR,'../..');
+    if(selectedBrain!==path.dirname(globalPluginsDir()))throw new Error('Operator summary is unavailable for this scope');
+  }
+  return projectHomeAlertSummary(listPluginStates(incidentDirectory,'operator-alerts'));
+}
+
 export function listIncidents({ state = 'unreviewed', cursor = null, limit = 20 } = {}) {
   if (!['unreviewed', 'archived'].includes(state)) throw new Error('Incident state must be unreviewed or archived');
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Incident page size must be an integer from 1 to 100');

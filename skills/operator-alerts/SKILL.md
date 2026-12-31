@@ -24,6 +24,7 @@ total-recall alerts test  # Dry-run every configured channel
 total-recall alerts config  # Read merged settings or save channel settings through SSSS
 total-recall alerts log  # Recent sends from the ledger
 total-recall alerts status [--plugin ID]  # Read configured routes and redacted receipts by owner
+present alerts home-summary --json  # Local/global operator-only summary; fixed aggregate incident counts, no content, IDs, routing or mutations
 total-recall alerts push-key --server ORIGIN --credential AUTH_NAME --json
 total-recall alerts push-subscribe --server ORIGIN --credential AUTH_NAME --json  # Subscription JSON on stdin
 total-recall alerts push-unsubscribe --server ORIGIN --credential AUTH_NAME --id ID --json

@@ -539,6 +539,31 @@ describe('clickable incident inbox', () => {
     expect(listIncidents({ state: 'unreviewed', limit: 100 }).incidents).toEqual([]);
   });
 
+  it('projects native incident counts without details, routes or mutations and rejects non-global selection', async()=>{
+    const {PluginStateStore}=await import('./ssss-store.mjs');
+    const {readNativeHomeAlertSummary,projectHomeAlertSummary,listIncidents}=await core();
+    expect(readNativeHomeAlertSummary(['--json']).coverage).toBe('unobserved');
+    for (let index=1;index<=4;index++){
+      const id=String(index).repeat(64);
+      await new PluginStateStore(path.join(home,'incidents',id+'.json'),'operator-alerts').writeInProcess({
+        id,title:'Private title',message:'Private message',source:'fixture',severity:index===1?'critical':index===2?'high':'info',
+        createdAt:'2026-12-01T00:00:00Z',reviewedAt:index===4?'2026-12-02T00:00:00Z':null});
+    }
+    const summary=readNativeHomeAlertSummary(['--json']);
+    expect(summary).toEqual({ok:true,coverage:'observed',unreviewed:3,reviewed:1,critical:1,high:1,info:1,unknown:0});
+    expect(JSON.stringify(summary)).not.toContain('Private');
+    expect(JSON.stringify(summary)).not.toContain('fixture');
+    expect(JSON.stringify(summary)).not.toContain('111111');
+    expect(listIncidents()).toMatchObject({ok:true,incidents:expect.any(Array)});
+    expect(listIncidents().incidents).toHaveLength(3);
+    expect(projectHomeAlertSummary([{value:{id:'broken'}}]).coverage).toBe('partial');
+    for(const args of [['--check'],['--source','fixture'],['--json','--json'],['--before','2026-12-01'],['--receipt','x'],['review-all']])expect(()=>readNativeHomeAlertSummary(args)).toThrow(/Invalid native alert summary arguments/);
+    vi.stubEnv('TR_PLUGIN_STATE_DIR',path.join(home,'project-brain','plugin-state','operator-alerts'));
+    try {expect(()=>readNativeHomeAlertSummary(['--json'])).toThrow(/unavailable for this scope/);}
+    finally{vi.unstubAllEnvs();}
+    expect(readNativeHomeAlertSummary([])).toEqual(summary);
+  });
+
   it('keeps browser project incidents separate from the Mac notification inbox', async () => {
     const { PluginStateStore } = await import('./ssss-store.mjs');
     const { getIncident, listIncidents, reviewIncident } = await core();

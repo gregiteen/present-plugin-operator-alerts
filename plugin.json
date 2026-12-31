@@ -27,6 +27,12 @@
     "handler": "./cli.mjs",
     "subcommands": [
       {
+        "name": "home-summary",
+        "description": "Local global operator-only native incident counts; no content, IDs, routes, dispatch or mutation",
+        "effect": "read",
+        "output": "json"
+      },
+      {
         "name": "send",
         "description": "Send an alert (--dry-run to resolve config without sending)",
         "effect": "send",
@@ -401,6 +407,7 @@
       "cost_tier": "zero"
     }
   ],
+  "native_home_reads": ["home-summary"],
   "ui": {
     "home": "home",
     "design_tokens": "DESIGN.md",
@@ -410,6 +417,7 @@
         "kind": "panel",
         "tag": "tr-operator-alerts-home",
         "module": "ui/home.js",
+        "props": { "host": { "type":"object", "required":true } },
         "description": "Dispatch Watch"
       },
       {

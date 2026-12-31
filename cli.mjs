@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { sendNotification, loadConfig, readNotificationLedger, setNotificationChannel, notificationStatus, acknowledgeReceipt,
-  listIncidents, getIncident, reviewIncident, reviewAllIncidents, pollTelegramReplies } from './notify-core.mjs';
+  listIncidents, getIncident, reviewIncident, reviewAllIncidents, pollTelegramReplies, readNativeHomeAlertSummary } from './notify-core.mjs';
 import { readResponderConfig, writeResponderConfig, readResponderLog, RESPONDER_SOURCE } from './responder.mjs';
 import { runPushCommand } from './push-cli.mjs';
 import { systemdFailureContext, verifyLocalOwner } from './source-context.mjs';
@@ -21,6 +21,7 @@ const USAGE = `usage:
   total-recall alerts config set <channel> <JSON>    persist channel settings through SSSS
   total-recall alerts log [--limit N] [--json]  recent submissions from the ledger
   total-recall alerts status [--plugin ID] [--watch] [--check] [--json]  redacted route and ledger summary; optional local dry run
+  present alerts home-summary [--json]  operator-only minimized global incident counts; no mutations
   total-recall alerts acknowledge --receipt ID [--json]  mark a recorded delivery receipt reviewed
   total-recall alerts incidents --state unreviewed|archived [--cursor CURSOR] [--limit N] [--json]
   total-recall alerts incident --id OPAQUE_ID [--json]  read exact safe details for one incident
@@ -61,6 +62,10 @@ async function execute(argv = []) {
   }
   if (['push-key', 'push-subscribe', 'push-unsubscribe'].includes(sub)) {
     console.log(JSON.stringify(await runPushCommand(sub, args.slice(1))));
+    return;
+  }
+  if (sub === 'home-summary') {
+    console.log(JSON.stringify(readNativeHomeAlertSummary(args.slice(1))));
     return;
   }
   if (sub === 'status') {
@@ -218,7 +223,7 @@ async function execute(argv = []) {
 export async function run(argv = []) {
   try { await execute(argv); }
   catch (error) {
-    const messages = { status: 'Could not read alert status.', acknowledge: 'Could not acknowledge the alert receipt.',
+    const messages = { 'home-summary': 'Could not read native alert summary.', status: 'Could not read alert status.', acknowledge: 'Could not acknowledge the alert receipt.',
       incidents: 'Could not read incident inbox.', incident: 'Could not read incident details.',
       'review-incident': 'Could not mark the incident reviewed.' };
     const message = Object.hasOwn(messages, argv[3]) ? messages[argv[3]] : error.message;

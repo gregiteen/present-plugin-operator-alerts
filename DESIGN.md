@@ -53,6 +53,17 @@ components:
 
 The watch desk pairs an incident receipt timeline with a short set of routing controls. Keep configuration, dry-run evidence and delivery receipts visually distinct.
 
+## Scoped native Home
+
+The native operator view is a compact notification summary, not a long ledger.
+Shared `--ph-obj-*` material tokens, warm ember accent, rounded glass surfaces
+and the existing editorial title distinguish this plugin. The 44px refresh
+control rereads actual counts only. A disclosure shows severity and reviewed
+history without message text or identifiers. Local/global operator admission
+must be enforced at the server before dispatch; other selections show no
+data. Acknowledging receipts or reviewing incidents is a separate authorized
+workflow, never a cosmetic clearing gesture or a generic browser write.
+
 ## Colors
 
 Use dark warm surfaces, cream text and ember accents. Reserve the brightest accent for the deliberate route check and keyboard focus. Pair each colored signal with a written state.
