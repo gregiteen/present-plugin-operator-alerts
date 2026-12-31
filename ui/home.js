@@ -55,6 +55,11 @@ const NATIVE_STYLE=`
 .native .metric{display:grid;gap:3px;padding:11px;border-radius:var(--glass-radius-button,12px);background:var(--oa-raised)}
 .native .metric output{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
 .native .metric small{color:var(--oa-muted)}
+.native .visible-alerts{touch-action:pan-y}
+.native .visible-header{display:flex;align-items:center;justify-content:space-between}
+.native .notice-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--oa-line);overflow-wrap:anywhere}
+.native .severity{font-size:11px;color:var(--oa-muted);text-transform:capitalize}
+.native .severity.critical{color:var(--oa-accent);font-weight:700}
 @media(prefers-reduced-motion:no-preference){.native button{transition:transform .16s,background-color .16s}.native button:active{transform:scale(.96)}}
 `;
 function nativeEl(tag,props={},...children){
@@ -347,7 +352,7 @@ export class OperatorAlertsHome extends HTMLElement {
 
   _nativeScopeChanged(scope) {
     this._nativeEpoch++;
-    this._native={scope,summary:null,loading:false,error:false};
+    this._native={scope,summary:null,loading:false,dismissing:false,error:false,message:''};
     if(!this.shadowRoot)return;
     this._renderNative();
     if(this._nativeReady(scope))void this._readNative();
@@ -355,13 +360,18 @@ export class OperatorAlertsHome extends HTMLElement {
 
   async _readNative(){
     const state=this._native,epoch=this._nativeEpoch;
-    if(!this._nativeReady()||state.loading)return;
+    if(!this._nativeReady()||state.loading||state.dismissing)return;
+    if(typeof this.host.alertsSummary!=='function'){state.error=true;this._renderNative();return;}
     state.loading=true;state.error=false;this._renderNative();
     try{
-      const summary=fromHost(await this.host.run('home-summary',['--json']));
+      const summary=await this.host.alertsSummary();
       if(epoch!==this._nativeEpoch)return;
-      if(summary?.ok!==true||!['observed','partial','unobserved'].includes(summary.coverage)||
-        ['unreviewed','reviewed','critical','high','info','unknown'].some(k=>!Number.isSafeInteger(summary[k])||summary[k]<0))throw Error('Invalid summary');
+      if(summary?.ok!==true||summary.schemaVersion!==1||summary.source!=='local-global-operator'||
+        !['observed','partial','unobserved'].includes(summary.coverage)||
+        ['unreviewed','reviewed','critical','high','info','unknown','displayUnread'].some(k=>!Number.isSafeInteger(summary[k])||summary[k]<0)||
+        !Array.isArray(summary.visible)||summary.visible.length>6||summary.visible.length>summary.displayUnread||
+        summary.visible.some(v=>typeof v.title!=='string'||v.title.length>120||!['critical','high','info'].includes(v.severity))||
+        (summary.visible.length>0?!/^[a-f0-9]{64}$/.test(summary.snapshot||''):summary.snapshot!==null))throw Error('Invalid summary');
       state.summary=summary;
     }catch{
       if(epoch===this._nativeEpoch){state.summary=null;state.error=true;}
@@ -370,9 +380,25 @@ export class OperatorAlertsHome extends HTMLElement {
     }
   }
 
+  async _dismissNative(snapshot){
+    const state=this._native,epoch=this._nativeEpoch;
+    if(!this._nativeReady()||state.loading||state.dismissing||!snapshot||state.summary?.snapshot!==snapshot||typeof this.host.alertsDismissVisible!=='function')return;
+    state.dismissing=true;state.message='';this._renderNative();
+    try{
+      const result=await this.host.alertsDismissVisible(snapshot);
+      if(epoch!==this._nativeEpoch)return;
+      if(result?.ok!==true||result.schemaVersion!==1||result.source!=='local-global-operator'||result.dismissedCount!==state.summary.visible.length)throw Error('Dismissal not confirmed');
+      state.summary=null;state.message='Shown notifications dismissed.';
+    }catch{
+      if(epoch===this._nativeEpoch)state.message='Dismissal not confirmed. Refresh to try again.';
+    }finally{
+      if(epoch===this._nativeEpoch){state.dismissing=false;this._renderNative();if(!state.summary)void this._readNative();}
+    }
+  }
+
   _renderNative(){
     const state=this._native||{},ready=this._nativeReady(state.scope),s=ready?state.summary:null;
-    const glyph=nativeEl('button',{type:'button',text:'↻',title:'Refresh alerts','aria-label':'Refresh alerts',disabled:!ready||state.loading,onclick:()=>void this._readNative()});
+    const glyph=nativeEl('button',{type:'button',text:'↻',title:'Refresh alerts','aria-label':'Refresh alerts',disabled:!ready||state.loading||state.dismissing,onclick:()=>void this._readNative()});
     const header=nativeEl('header',{},nativeEl('h1',{text:'Alerts'}),glyph);
     const metric=(label,value)=>nativeEl('div',{className:'metric'},nativeEl('output',{text:value}),nativeEl('small',{text:label}));
     let content;
@@ -382,17 +408,29 @@ export class OperatorAlertsHome extends HTMLElement {
       content=nativeEl('section',{className:'panel'},nativeEl('p',{role:state.error?'alert':'status',text:state.error?'Could not read alert summary.':state.loading?'Reading…':'No summary data.'}));
     }else{
       content=nativeEl('section',{className:'panel alert-summary'},
-        nativeEl('div',{className:'count',text:s.coverage==='unobserved'?'—':s.unreviewed}),
-        nativeEl('div',{className:'summary-body'},nativeEl('h2',{text:s.coverage==='unobserved'?'No recorded incidents':'Unreviewed incidents'}),
-          s.critical?nativeEl('p',{className:'critical',text:s.critical+' critical'}):null,
+        nativeEl('div',{className:'count',text:s.coverage==='unobserved'?'—':s.displayUnread}),
+        nativeEl('div',{className:'summary-body'},nativeEl('h2',{text:s.coverage==='unobserved'?'No recorded incidents':'Notifications'}),
+          s.critical?nativeEl('p',{className:'critical',text:s.critical+' unreviewed critical'}):null,
           s.coverage==='partial'?nativeEl('p',{text:'Some records could not be counted.'}):null,
           state.loading?nativeEl('p',{role:'status',text:'Refreshing…'}):null
         ));
     }
     const details=s&&s.coverage!=='unobserved'?nativeEl('details',{className:'panel'},nativeEl('summary',{text:'Breakdown'}),
       nativeEl('div',{className:'metrics'},metric('Critical',s.critical),metric('High',s.high),metric('Info',s.info),metric('Reviewed',s.reviewed),s.unknown?metric('Unknown',s.unknown):null)):null;
-    const actions=ready?nativeEl('details',{className:'panel'},nativeEl('summary',{text:'Review access'}),nativeEl('p',{text:'Reviewing requires the authorized operator inbox. This summary does not acknowledge or clear alerts.'})):null;
-    this.shadowRoot.replaceChildren(nativeEl('style',{text:NATIVE_STYLE}),nativeEl('div',{className:'native'},header,content,details,actions));
+    const canDismiss=ready&&s?.snapshot&&typeof this.host.alertsDismissVisible==='function'&&!state.loading&&!state.dismissing;
+    const snapshot=s?.snapshot;
+    const visible=s?.visible?.length?nativeEl('section',{className:'panel visible-alerts'},
+      nativeEl('div',{className:'visible-header'},nativeEl('h2',{text:'Latest'}),nativeEl('button',{type:'button',text:'✓',title:'Dismiss shown notifications','aria-label':'Dismiss shown notifications',disabled:!canDismiss,onclick:()=>void this._dismissNative(snapshot)})),
+      ...s.visible.map(v=>nativeEl('div',{className:'notice-row'},nativeEl('span',{className:'severity '+v.severity,text:v.severity}),nativeEl('span',{text:v.title}))),
+      s.displayUnread>s.visible.length?nativeEl('p',{text:(s.displayUnread-s.visible.length)+' more unseen'}):null):null;
+    // Swipe is explicit, bounded to this exact rendered snapshot; vertical scrolling remains natural.
+    if(visible&&canDismiss){
+      let gesture=null;
+      visible.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&!e.target.closest('button'))gesture={id:e.pointerId,x:e.clientX,y:e.clientY};});
+      visible.addEventListener('pointercancel',()=>{gesture=null;});
+      visible.addEventListener('pointerup',e=>{const g=gesture;gesture=null;if(g?.id===e.pointerId&&e.clientX-g.x<-90&&Math.abs(e.clientY-g.y)<40){e.preventDefault();void this._dismissNative(snapshot);}});
+    }
+    this.shadowRoot.replaceChildren(nativeEl('style',{text:NATIVE_STYLE}),nativeEl('div',{className:'native'},header,content,visible,details,state.message?nativeEl('p',{role:'status',text:state.message}):null));
   }
 
   element(id) {

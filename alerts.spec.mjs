@@ -300,8 +300,9 @@ describe('operator-alerts manifest', () => {
     ]);
     expect(m.cli.subcommands.filter(s => s.sensitive_output).map(s => s.name)).toEqual(['send', 'test', 'config', 'log', 'responder-owner']);
     expect(m.cli.subcommands.find((s) => s.name === 'status')).toMatchObject({ effect: 'read', output: 'json' });
-    expect(m.cli.subcommands.find((s) => s.name === 'home-summary')).toMatchObject({effect:'read',output:'json'});
-    expect(m.native_home_reads).toEqual(['home-summary']);
+    expect(m.cli.subcommands.find((s) => s.name === 'home-summary')).toMatchObject({effect:'read',output:'json',terminal_only:true});
+    expect(m.native_home_reads).toEqual([]);
+    expect(m.runtime.routers).toContain('home-native-router.mjs');
     expect(m.cli.subcommands.find((s) => s.name === 'acknowledge')).toMatchObject({ effect: 'write', output: 'json' });
     expect(m.ui.home).toBe('home');
     expect(m.ui.elements).toEqual([

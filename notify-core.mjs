@@ -150,6 +150,26 @@ export function projectHomeAlertSummary(records) {
   return summary;
 }
 
+/** Fixed owner-only native read. No request argument or process cwd fallbacks. */
+export function readGlobalHomeAlertRecords() {
+  return listPluginStates(incidentDirectory,'operator-alerts');
+}
+
+/** Display dismissal is NOT incident review: responseIncident and terminal history
+ * still see the original unreviewed incident. The caller supplies only the
+ * server-held snapshot identity, including immutable creation time. */
+export async function dismissGlobalHomeIncident(id,createdAt) {
+  if(typeof id!=='string'||!incidentIdPattern.test(id)||typeof createdAt!=='string'||!Number.isFinite(Date.parse(createdAt)))throw Error('Invalid visible incident');
+  for(let attempt=0;attempt<8;attempt++){
+    const store=incidentStore(id,incidentDirectory);
+    const current=store.read(null);
+    if(!current||current.id!==id||current.createdAt!==createdAt)throw Error('Visible incident changed');
+    if(Number.isFinite(Date.parse(current.reviewedAt))||Number.isFinite(Date.parse(current.homeDismissedAt)))return;
+    try{await store.writeInProcess({...current,homeDismissedAt:new Date().toISOString()});return;}
+    catch(error){if(!String(error.message).includes('version conflict')||attempt===7)throw error;}
+  }
+}
+
 export function readNativeHomeAlertSummary(args) {
   if (!Array.isArray(args) || args.length>1 || args.some(arg=>arg!=='--json')) {
     throw new Error('Invalid native alert summary arguments');

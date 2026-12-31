@@ -48,6 +48,10 @@ Send the browser's PushSubscription JSON directly to `POST /api/operator-alerts/
 
 Select `webpush` in `alerts send --channels` to dispatch. A delivery receipt reports how many push requests the service accepted, failed, or caused to be removed. Client display requires a compatible browsing context. Browsers using traditional Web Push also need the host service worker to display incoming notifications.
 
+## Native Home notifications
+
+The signed, same-origin operator Home uses fixed local/global POST endpoints `/api/operator-alerts/home-summary` (empty JSON object) and `/api/operator-alerts/home-dismiss-visible` (only the opaque snapshot token). It has no generic native reads or writes. The host must deny peer, project, profile and non-operator selection before invoking the typed callbacks. The summary projects at most six notices with title, severity and time; the compact native list displays title and severity. Unseen and newly arriving incidents remain. An explicit left swipe or the accessible Dismiss shown notifications control dismisses exactly that server-issued snapshot. Tokens expire after two minutes; retrying a completed snapshot is idempotent. No record is deleted or marked reviewed: the existing SSSS incident retains its review state and responder evidence, with a separate display-dismissal timestamp. Future distinct critical incidents remain visible. The terminal-only `present alerts home-summary --json` remains count-only.
+
 ## Dispatch Watch
 
 Open the plugin Home to see configured route names and the recent receipt timeline. The optional dry check runs the existing local channel checks and shows their states. `total-recall alerts status --json` provides the same redacted read model. `--check` adds dry-run results. The full settings, receipts and live send remain available through the operator CLI.

@@ -28,8 +28,9 @@
     "subcommands": [
       {
         "name": "home-summary",
-        "description": "Local global operator-only native incident counts; no content, IDs, routes, dispatch or mutation",
+        "description": "Terminal-only local global operator incident counts; native browser uses fixed signed typed route",
         "effect": "read",
+        "terminal_only": true,
         "output": "json"
       },
       {
@@ -361,7 +362,8 @@
       "response-owner": "./responder-run.mjs"
     },
     "routers": [
-      "push-router.mjs"
+      "push-router.mjs",
+      "home-native-router.mjs"
     ]
   },
   "secrets": [
@@ -407,7 +409,7 @@
       "cost_tier": "zero"
     }
   ],
-  "native_home_reads": ["home-summary"],
+  "native_home_reads": [],
   "ui": {
     "home": "home",
     "design_tokens": "DESIGN.md",
