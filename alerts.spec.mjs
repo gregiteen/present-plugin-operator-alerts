@@ -295,11 +295,13 @@ describe('operator-alerts manifest', () => {
     expect(m.id).toBe('operator-alerts');
     expect(typeof cli.run).toBe('function');
     expect(m.cli.subcommands.map((s) => s.name)).toEqual([
-      'send', 'test', 'config', 'log', 'responder', 'responder-reconcile', 'responder-owner', 'status', 'acknowledge', 'incidents', 'incident', 'review-incident', 'review-all',
+      'home-summary', 'send', 'test', 'config', 'log', 'responder', 'responder-reconcile', 'responder-owner', 'status', 'acknowledge', 'incidents', 'incident', 'review-incident', 'review-all',
       'push-key', 'push-subscribe', 'push-unsubscribe', 'telegram-replies', 'watch',
     ]);
     expect(m.cli.subcommands.filter(s => s.sensitive_output).map(s => s.name)).toEqual(['send', 'test', 'config', 'log', 'responder-owner']);
     expect(m.cli.subcommands.find((s) => s.name === 'status')).toMatchObject({ effect: 'read', output: 'json' });
+    expect(m.cli.subcommands.find((s) => s.name === 'home-summary')).toMatchObject({effect:'read',output:'json'});
+    expect(m.native_home_reads).toEqual(['home-summary']);
     expect(m.cli.subcommands.find((s) => s.name === 'acknowledge')).toMatchObject({ effect: 'write', output: 'json' });
     expect(m.ui.home).toBe('home');
     expect(m.ui.elements).toEqual([
@@ -542,6 +544,11 @@ describe('clickable incident inbox', () => {
   it('projects native incident counts without details, routes or mutations and rejects non-global selection', async()=>{
     const {PluginStateStore}=await import('./ssss-store.mjs');
     const {readNativeHomeAlertSummary,projectHomeAlertSummary,listIncidents}=await core();
+    // The test runner may inherit its owner project's HTTP state path. Simulate
+    // an unqualified operator-only fixture, then explicitly prove rejection.
+    vi.stubEnv('TR_PLUGIN_STATE_DIR',undefined);
+    vi.stubEnv('TR_SECRETS_BRAIN',undefined);
+    try {
     expect(readNativeHomeAlertSummary(['--json']).coverage).toBe('unobserved');
     for (let index=1;index<=4;index++){
       const id=String(index).repeat(64);
@@ -559,9 +566,10 @@ describe('clickable incident inbox', () => {
     expect(projectHomeAlertSummary([{value:{id:'broken'}}]).coverage).toBe('partial');
     for(const args of [['--check'],['--source','fixture'],['--json','--json'],['--before','2026-12-01'],['--receipt','x'],['review-all']])expect(()=>readNativeHomeAlertSummary(args)).toThrow(/Invalid native alert summary arguments/);
     vi.stubEnv('TR_PLUGIN_STATE_DIR',path.join(home,'project-brain','plugin-state','operator-alerts'));
-    try {expect(()=>readNativeHomeAlertSummary(['--json'])).toThrow(/unavailable for this scope/);}
-    finally{vi.unstubAllEnvs();}
+    expect(()=>readNativeHomeAlertSummary(['--json'])).toThrow(/unavailable for this scope/);
+    vi.stubEnv('TR_PLUGIN_STATE_DIR',undefined);
     expect(readNativeHomeAlertSummary([])).toEqual(summary);
+    } finally {vi.unstubAllEnvs();}
   });
 
   it('keeps browser project incidents separate from the Mac notification inbox', async () => {
