@@ -1045,8 +1045,16 @@ async function probeDomain(domain, { exec, state, now, config, fetchImpl }) {
     const localHasAgy = Array.isArray(status?.agents) && status.agents.some(a => a?.id === 'agy' && a?.installed === true);
     const peerStatuses = [];
     if (!localHasAgy) {
-      const mini = await call(['meta-harness', 'inspect', '--node', 'macmini', '--json']).catch(() => null);
-      if (Array.isArray(mini?.agents)) peerStatuses.push({ node: 'macmini', agents: mini.agents });
+      const meshInventory = await call(['mesh', 'nodes', '--json']).catch(() => null);
+      const peers = (Array.isArray(meshInventory?.nodes) ? meshInventory.nodes : [])
+        .filter(n => n && n.online === true && n.self !== true && n.vault_only !== true && !/^(ios|ipados|android)$/i.test(String(n.os || "")))
+        .slice(0, 2);
+      for (const peer of peers) {
+        const peerName = peer.os_hostname || peer.hostname || peer.title || peer.ip;
+        if (!peerName) continue;
+        const inspected = await call(['meta-harness', 'inspect', '--node', peerName, '--json']).catch(() => null);
+        if (Array.isArray(inspected?.agents)) peerStatuses.push({ node: peerName, agents: inspected.agents });
+      }
     }
     return { conditions: evaluateAuthQuota({ quota, status, auth, disabledHarnesses, peerStatuses }) };
   }
