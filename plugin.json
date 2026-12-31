@@ -471,7 +471,8 @@
     "color": "#ea580c",
     "accent": "#f97316",
     "badge": "Operator Dispatch",
-    "font": "space-grotesk"
+    "font": "space-grotesk",
+    "logo": "ui/logo.svg"
   },
   "status": {
     "command": "status",
