@@ -31,7 +31,20 @@
         "description": "Terminal-only local global operator incident counts; native browser uses fixed signed typed route",
         "effect": "read",
         "terminal_only": true,
-        "output": "json"
+        "output": "json",
+        "when_to_use": "Terminal-only local global operator incident counts; native browser uses fixed signed typed route.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts home-summary",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present alerts home-summary --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
+        ]
       },
       {
         "name": "send",
@@ -69,31 +82,96 @@
             "type": "string"
           }
         ],
-        "sensitive_output": true
+        "sensitive_output": true,
+        "when_to_use": "Send an alert (--dry-run to resolve config without sending).",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts send",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts send --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
+        ]
       },
       {
         "name": "test",
         "description": "Dry-run every configured channel",
         "effect": "read",
-        "sensitive_output": true
+        "sensitive_output": true,
+        "when_to_use": "Dry-run every configured channel.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts test",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present alerts test --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
+        ]
       },
       {
         "name": "config",
         "description": "Read merged settings or save channel settings through SSSS",
         "effect": "write",
-        "sensitive_output": true
+        "sensitive_output": true,
+        "when_to_use": "Read merged settings or save channel settings through SSSS.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts config",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts config --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
+        ]
       },
       {
         "name": "log",
         "description": "Recent sends from the ledger",
         "effect": "read",
-        "sensitive_output": true
+        "sensitive_output": true,
+        "when_to_use": "Recent sends from the ledger.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts log",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present alerts log --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
+        ]
       },
       {
         "name": "responder",
         "description": "Configure Metaharness responses to failure alerts or read their receipts",
         "effect": "write",
-        "output": "json"
+        "output": "json",
+        "when_to_use": "Configure Metaharness responses to failure alerts or read their receipts.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts responder",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts responder --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
+        ]
       },
       {
         "name": "responder-reconcile",
@@ -119,6 +197,19 @@
             "type": "boolean",
             "label": "Read current outcomes without changing response state"
           }
+        ],
+        "when_to_use": "Verify alert response outcomes and recover failed or missed dispatches.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts responder-reconcile",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts responder-reconcile --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
@@ -126,7 +217,20 @@
         "description": "Verify a registered local repair owner from incident identity on stdin",
         "effect": "read",
         "output": "json",
-        "sensitive_output": true
+        "sensitive_output": true,
+        "when_to_use": "Verify a registered local repair owner from incident identity on stdin.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts responder-owner",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present alerts responder-owner --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
+        ]
       },
       {
         "name": "status",
@@ -153,6 +257,20 @@
             "label": "Run dry check",
             "description": "Run a local dry run of the configured routes"
           }
+        ],
+        "when_to_use": "Read configured routes and redacted receipts with an optional local dry run.",
+        "returns": {
+          "ok": "boolean",
+          "status": "alerts readiness and capability state",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present alerts status --json"
+        ],
+        "next_commands": [
+          "present alerts home-summary --json",
+          "present alerts test --json"
         ]
       },
       {
@@ -168,6 +286,19 @@
             "label": "Receipt reference",
             "required": true
           }
+        ],
+        "when_to_use": "Record operator review of a delivery receipt.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts acknowledge",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts acknowledge --receipt <receipt> --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
@@ -198,6 +329,19 @@
             "type": "number",
             "label": "Page size"
           }
+        ],
+        "when_to_use": "Read a paged incident review inbox.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts incidents",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present alerts incidents --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
@@ -213,6 +357,19 @@
             "label": "Opaque incident ID",
             "required": true
           }
+        ],
+        "when_to_use": "Read exact safe details for an incident by opaque ID.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts incident",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present alerts incident --id <id> --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
@@ -228,6 +385,19 @@
             "label": "Opaque incident ID",
             "required": true
           }
+        ],
+        "when_to_use": "Mark an incident reviewed.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts review-incident",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts review-incident --id <id> --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
@@ -249,6 +419,19 @@
             "type": "string",
             "label": "Only review incidents from this source"
           }
+        ],
+        "when_to_use": "Mark all matching unreviewed incidents reviewed.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts review-all",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts review-all --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
@@ -272,6 +455,19 @@
             "label": "Auth credential name",
             "required": true
           }
+        ],
+        "when_to_use": "Read the Web Push public key for a paired device.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts push-key",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": false,
+        "examples": [
+          "present alerts push-key --server <server> --credential <credential> --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
@@ -295,6 +491,19 @@
             "label": "Auth credential name",
             "required": true
           }
+        ],
+        "when_to_use": "Register the paired device subscription from standard input.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts push-subscribe",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts push-subscribe --server <server> --credential <credential> --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
@@ -325,13 +534,39 @@
             "label": "Subscription ID",
             "required": true
           }
+        ],
+        "when_to_use": "Remove a Web Push subscription owned by the paired device.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts push-unsubscribe",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts push-unsubscribe --server <server> --credential <credential> --id <id> --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       },
       {
         "name": "telegram-replies",
         "description": "Collect authenticated replies to Telegram decision alerts and route one to its owner",
         "effect": "write",
-        "output": "json"
+        "output": "json",
+        "when_to_use": "Collect authenticated replies to Telegram decision alerts and route one to its owner.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts telegram-replies",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts telegram-replies --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
+        ]
       },
       {
         "name": "watch",
@@ -352,6 +587,19 @@
             "type": "boolean",
             "label": "Evaluate watch domains without sending alerts or mutating state"
           }
+        ],
+        "when_to_use": "Check Lesson Review, Metaharness, Auth/quota, capacity/Cloudroom, Project Manager, and Git drift and emit deduplicated, auto-clearing alerts.",
+        "returns": {
+          "ok": "boolean",
+          "result": "json payload for alerts watch",
+          "meta": "owner, effect, duration_ms, warnings, and next_commands"
+        },
+        "mutates_ssss": true,
+        "examples": [
+          "present alerts watch --json"
+        ],
+        "next_commands": [
+          "present alerts status --json"
         ]
       }
     ]
@@ -419,7 +667,12 @@
         "kind": "panel",
         "tag": "tr-operator-alerts-home",
         "module": "ui/home.js",
-        "props": { "host": { "type":"object", "required":true } },
+        "props": {
+          "host": {
+            "type": "object",
+            "required": true
+          }
+        },
         "description": "Dispatch Watch"
       },
       {
