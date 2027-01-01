@@ -79,7 +79,7 @@ function macIncidentUrl(id) {
   if (typeof id !== 'string' || !incidentIdPattern.test(id)) {
     throw new Error('Clickable incident destination is unavailable');
   }
-  return 'vibebrain-remote://operator-alerts/incident/' + id;
+  return 'present-home://operator-alerts/incident/' + id;
 }
 
 function readableIncidentDirectory() {

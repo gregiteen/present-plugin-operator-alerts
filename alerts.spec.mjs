@@ -436,7 +436,7 @@ describe('clickable incident inbox', () => {
     expect(lines[group + 1]).toMatch(/^operator-alert-[a-f0-9]{64}$/);
     const id = first[0].incident_id;
     expect(id).toMatch(/^[a-f0-9]{64}$/);
-    expect(lines[open + 1]).toBe('vibebrain-remote://operator-alerts/incident/' + id);
+    expect(lines[open + 1]).toBe('present-home://operator-alerts/incident/' + id);
     expect(fs.existsSync(path.join(process.env.TR_NOTIFY_HOME, 'incident-details'))).toBe(false);
     expect(first.every(row => row.incident_id === id)).toBe(true);
     expect(readNotificationLedger()).toHaveLength(2);
@@ -461,7 +461,7 @@ describe('clickable incident inbox', () => {
     const groups = nextLines.flatMap((value, index) => value === '-group' ? [nextLines[index + 1]] : []);
     expect(groups).toHaveLength(2);
     expect(groups[0]).not.toBe(groups[1]);
-    expect(nextLines).toContain('vibebrain-remote://operator-alerts/incident/' + next[0].incident_id);
+    expect(nextLines).toContain('present-home://operator-alerts/incident/' + next[0].incident_id);
     expect(nextLines).not.toContain('https://status.example.test/incidents/2');
     expect(getIncident(next[0].incident_id).incident.sourceUrl).toBe('https://status.example.test/incidents/2');
 

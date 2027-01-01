@@ -11,30 +11,30 @@ Operator alert dispatcher across desktop notifications, SMS, and webhook endpoin
 
 ## When to Use
 
-Use the `operator-alerts` Present plugin (`total-recall alerts`) instead of ad-hoc scripts or raw commands whenever working on operator alerts tasks.
+Use the `operator-alerts` Present plugin (`present alerts`) instead of ad-hoc scripts or raw commands whenever working on operator alerts tasks.
 
 The scheduled reconciler checks active responses even while new attempts are rate-limited. It can stop an unattended Metaharness stall after a full dispatch lease and waits for terminal evidence before retrying the same alert. Jobs with pending operator questions or approvals keep waiting for the operator.
 
 ## Commands
 
 ```bash
-total-recall alerts --help
-total-recall alerts send  # Send an alert (--dry-run to resolve config without sending)
-total-recall alerts test  # Dry-run every configured channel
-total-recall alerts config  # Read merged settings or save channel settings through SSSS
-total-recall alerts log  # Recent sends from the ledger
-total-recall alerts status [--plugin ID]  # Read configured routes and redacted receipts by owner
+present alerts --help
+present alerts send  # Send an alert (--dry-run to resolve config without sending)
+present alerts test  # Dry-run every configured channel
+present alerts config  # Read merged settings or save channel settings through SSSS
+present alerts log  # Recent sends from the ledger
+present alerts status [--plugin ID]  # Read configured routes and redacted receipts by owner
 present alerts home-summary --json  # Terminal-only aggregate counts; native Home uses its signed owner routes
-total-recall alerts push-key --server ORIGIN --credential AUTH_NAME --json
-total-recall alerts push-subscribe --server ORIGIN --credential AUTH_NAME --json  # Subscription JSON on stdin
-total-recall alerts push-unsubscribe --server ORIGIN --credential AUTH_NAME --id ID --json
-total-recall alerts telegram-replies  # Collect replies on the selected node
-total-recall alerts watch [--domains LIST] [--dry-run] [--json]  # Deduplicated, auto-clearing operational watch across verified plugins
-total-recall alerts responder-owner  # Inspect or set the alert responder owner node
-total-recall alerts incidents  # List active and recent alert incidents
-total-recall alerts acknowledge <id>  # Acknowledge an active incident
-total-recall alerts review-incident <id>  # Review one incident and its evidence
-total-recall alerts review-all  # Review all open alert incidents
+present alerts push-key --server ORIGIN --credential AUTH_NAME --json
+present alerts push-subscribe --server ORIGIN --credential AUTH_NAME --json  # Subscription JSON on stdin
+present alerts push-unsubscribe --server ORIGIN --credential AUTH_NAME --id ID --json
+present alerts telegram-replies  # Collect replies on the selected node
+present alerts watch [--domains LIST] [--dry-run] [--json]  # Deduplicated, auto-clearing operational watch across verified plugins
+present alerts responder-owner  # Inspect or set the alert responder owner node
+present alerts incidents  # List active and recent alert incidents
+present alerts acknowledge <id>  # Acknowledge an active incident
+present alerts review-incident <id>  # Review one incident and its evidence
+present alerts review-all  # Review all open alert incidents
 ```
 
 ## What deserves an alert
@@ -59,7 +59,7 @@ This plugin owns: `(terminal-notifier|notify-send)\s`.
 
 ## Alert responder
 
-`total-recall alerts responder [status|enable|disable|log|set <JSON>]` controls the Metaharness responder. An alert that reports a problem needs an agent to investigate and address it, not only a notification. Report an actual system failure with `alerts send --failure`, a stable event ID, and the owning source. Automation failures and explicit `--respond` also enter the responder. Duplicate conditions and hourly limits still apply. Use `--no-respond` for the responder's own outcome messages and use `--source alert-responder` to prevent loops.
+`present alerts responder [status|enable|disable|log|set <JSON>]` controls the Metaharness responder. An alert that reports a problem needs an agent to investigate and address it, not only a notification. Report an actual system failure with `alerts send --failure`, a stable event ID, and the owning source. Automation failures and explicit `--respond` also enter the responder. Duplicate conditions and hourly limits still apply. Use `--no-respond` for the responder's own outcome messages and use `--source alert-responder` to prevent loops.
 
 The Automations task checks Metaharness receipts through terminal resolution. A resolved response contains verification evidence. Failed starts, expired leases and retryable failures remain queued for recovery. A blocked response records an escalation. Use `alerts responder-reconcile --event-id ID --dry-run --json` to inspect an existing alert and omit `--dry-run` to recover it. The original delivery is not sent again.
 
